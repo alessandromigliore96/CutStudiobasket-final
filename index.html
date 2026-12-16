@@ -200,10 +200,6 @@ html.mobile,html.mobile body{height:100%;overflow:hidden;overscroll-behavior:non
 .mobile.land.hassel #tabbar [data-tab=insp]::after{top:6px;left:auto;right:10px}
 #aiPanel .row.two{grid-template-columns:110px minmax(0,1fr)} #aiPanel select{min-width:0;width:100%} #aiPanel .box{max-width:94vw} #aiPanel .btns button{min-height:40px} .mobile #done .btns button,.mobile #done .btns a{min-height:42px;font-size:13px;flex:1} .mobile #done .box{max-height:92dvh;overflow-y:auto}
 
-/* Video crop control for Instagram */
-#cropHelp{font-size:11px;color:#ffcf9e;background:#ff8a1f12;border:1px solid #ff8a1f44;border-radius:8px;padding:9px;margin:8px 0}
-#ov.crop-mode{cursor:grab!important;touch-action:none}
-#ov.crop-mode:active{cursor:grabbing!important}
 /* Projects, format and title styles */
 #projectBar{display:flex;gap:6px;align-items:center;background:var(--panel);padding:6px 12px;border-bottom:1px solid var(--line);overflow-x:auto;white-space:nowrap}
 #projectBar button,#projectBar select{flex:none;padding:7px 9px}
@@ -220,6 +216,12 @@ html.mobile,html.mobile body{height:100%;overflow:hidden;overscroll-behavior:non
 .mobile[data-format=portrait] #stage{aspect-ratio:auto;height:min(43dvh,390px);max-height:43dvh}
 .mobile.land[data-format=portrait] #stage{height:auto;max-height:none}
 #stage .wrap{transition:width .15s,height .15s}
+
+/* CutStudio 2.1 */
+#perfbar{font-size:11px;color:#8b93a4;padding:4px 9px;white-space:nowrap}
+.lbl .lock{font-size:12px;border:0;background:transparent;padding:1px;cursor:pointer;color:#ffb070}
+#subPreset{color:#ffb070}
+.mobile #perfbar{display:none}
 </style>
 </head>
 <body>
@@ -261,7 +263,7 @@ html.mobile,html.mobile body{height:100%;overflow:hidden;overscroll-behavior:non
       <button id="bDup" title="Duplica (Ctrl+D)">⧉ Duplica</button>
       <button id="bCopy" title="Copia (Ctrl+C)">⎘ Copia</button>
       <button id="bPaste" title="Incolla alla testina (Ctrl+V)">📋 Incolla</button>
-      <button id="bProps" class="mOnly">⚙ Proprietà</button>
+      <button id="bProps" class="mOnly">⚙ Proprietà</button><button id="bAddSub">💬 Sottotitolo</button>
       <button id="bAI" class="add">✨ IA locale</button>
       <div class="sep"></div>
       <button id="bAddG" class="add" title="Aggiungi una nuova traccia grafica (G)">＋ Aggiungi Graf.</button>
@@ -271,7 +273,7 @@ html.mobile,html.mobile body{height:100%;overflow:hidden;overscroll-behavior:non
       <div class="sep"></div>
       <button id="bSnap" class="active" title="Calamita">🧲 Snap</button>
       <div class="sp"></div>
-      <span style="color:var(--muted)">Zoom</span>
+      <span id="perfbar">Anteprima: Auto</span><span style="color:var(--muted)">Zoom</span>
       <input type="range" id="zoom" min="15" max="240" value="70">
     </div>
     <div id="tlbody">
@@ -337,6 +339,7 @@ let TRACKS=[
   {id:'V1',label:'V1',kind:'video'},
   {id:'A1',label:'A1',kind:'audio'}];
 let DEFAULT_TRACKS=null;
+const LOCKED=new Set();let previewScale=.75,frameCounter=0,frameTimes=[];
 const S={clips:[],media:[],sel:null,t:0,playing:false,pps:70,snap:true,undo:[],redo:[],nid:1,pending:null};
 let exporting=null;DEFAULT_TRACKS=clone2(TRACKS);function clone2(o){return JSON.parse(JSON.stringify(o))}
 const $=s=>document.querySelector(s);
@@ -358,8 +361,8 @@ function ensureAudio(){try{if(!AC){const C=window.AudioContext||window.webkitAud
 function setVol(m,v){if(m.gain)m.gain.gain.value=v;else m.el.volume=v}
 function unlockMedia(){S.media.forEach(m=>{if(!m.el||m.type==='image'||m.unlocked)return;m.unlocked=true;if(m.gain)m.gain.gain.value=0;
   try{const p=m.el.play();if(p&&p.then)p.then(()=>{if(!S.playing||!activeMedia.has(m))m.el.pause()}).catch(()=>{m.unlocked=false})}catch(e){m.unlocked=false}})}
-const DEF={opacity:100,brightness:100,contrast:100,saturate:100,gray:0,sepia:0,blur:0,scale:100,x:0,y:0,fadeIn:0,fadeOut:0,volume:100,speed:1,freeze:false,
-  cropMode:'fit',cropZoom:1,cropX:50,cropY:50,text:'Il tuo titolo',color:'#ffffff',size:96,ty:50,weight:700,bg:false,font:'system-ui',outline:0,shadow:10,align:'center'};
+const DEF={subtitleMode:'none',subtitleColor:'#ffcf34',subtitleSpeed:1,arrowMotion:'draw',arrowLoop:false,arrowDelay:0,opacity:100,brightness:100,contrast:100,saturate:100,gray:0,sepia:0,blur:0,scale:100,x:0,y:0,fadeIn:0,fadeOut:0,volume:100,speed:1,freeze:false,
+  cropMode:'fit',cropX:50,cropY:50,cropZoom:1,text:'Il tuo titolo',color:'#ffffff',size:96,ty:50,weight:700,bg:false,font:'system-ui',outline:0,shadow:10,align:'center'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexA=(h,a)=>{const n=parseInt(String(h).slice(1),16)||0;return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`};
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -486,6 +489,9 @@ function arrowGfx(g,p,lt,w,h,s){
   for(let i=0;i<=N;i++){pts.push(bez(P,i/N));if(i)cum.push(cum[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y))}
   const L=cum[N];if(L<2)return;
   let f=p.drawTime>0?Math.min(1,lt/p.drawTime):1;f=1-Math.pow(1-f,3);
+  if(p.arrowDelay)f=Math.max(0,Math.min(1,(lt-p.arrowDelay)/Math.max(.1,p.drawTime||1)));
+  if(p.arrowLoop&&p.drawTime>0)f=((Math.max(0,lt-p.arrowDelay)%(p.drawTime+.4))/p.drawTime);
+  if(p.arrowMotion==='pulse')f=Math.max(.1,Math.min(1,.72+.28*Math.sin(lt*6)));
   const Lr=L*f,lw=p.lw*s,hl=Math.max(14*s,lw*3.2),st=p.style;
   const at=d=>{d=Math.max(0,Math.min(L,d));let i=1;while(i<N&&cum[i]<d)i++;const a=pts[i-1],b=pts[i],k=(d-cum[i-1])/((cum[i]-cum[i-1])||1);return{x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k,ang:Math.atan2(b.y-a.y,b.x-a.x)}};
   const Lend=st==='screen'?Lr:Math.max(0,Lr-hl*.8),step=Math.max(.5,3*s),line=[];
@@ -663,6 +669,7 @@ function removeTrack(id){
 }
 $('#bAddG').onclick=addGfxTrack;
 $('#labels').addEventListener('click',e=>{
+  const lock=e.target.closest('[data-lock]');if(lock){const id=lock.dataset.lock;LOCKED.has(id)?LOCKED.delete(id):LOCKED.add(id);renderTL();toast(LOCKED.has(id)?'Traccia bloccata':'Traccia sbloccata');return}
   const x=e.target.closest('[data-rmtrack]');if(x){removeTrack(x.dataset.rmtrack);return}
   if(e.target.closest('[data-addtrack]'))addGfxTrack();
 });
@@ -740,9 +747,9 @@ function pasteClip(){
   S.clips.push(n);S.sel=n.id;commit(b);renderAll();
   const tr=TRACKS.find(t=>t.id===n.track);toast(`Incollata su ${tr?tr.label:n.track} a ${tcFmt(n.start)}`);
 }
-function del(){const c=sel();if(!c)return;const b=snap();S.clips=S.clips.filter(o=>o!==c);S.sel=null;commit(b);renderAll()}
+function del(){const c=sel();if(!c)return;if(LOCKED.has(c.track)){toast('Traccia bloccata');return}const b=snap();S.clips=S.clips.filter(o=>o!==c);S.sel=null;commit(b);renderAll()}
 function dup(){
-  const c=sel();if(!c)return;const b=snap(),n=clone(c);n.id='c'+(S.nid++);n.start=c.start+c.dur;
+  const c=sel();if(!c)return;if(LOCKED.has(c.track)){toast('Traccia bloccata');return}const b=snap(),n=clone(c);n.id='c'+(S.nid++);n.start=c.start+c.dur;
   let g=0;while(overlaps(n)&&g++<200){const o=S.clips.find(o=>o.id!==n.id&&o.track===n.track&&n.start<o.start+o.dur&&n.start+n.dur>o.start);n.start=o.start+o.dur}
   S.clips.push(n);S.sel=n.id;commit(b);renderAll();
 }
@@ -760,7 +767,7 @@ function drawClip(c){
     const cy=H*p.ty/100-(lines.length-1)*lh/2,cx=W/2+(+p.x)*W/100;
     if(p.bg){const mw=Math.max(...lines.map(l=>ctx.measureText(l).width))+50;ctx.fillStyle='#000a';ctx.beginPath();ctx.roundRect(cx-mw/2,cy-lh/2-12,mw,lines.length*lh+24,14);ctx.fill()}
     ctx.fillStyle=p.color;ctx.shadowColor='#000b';ctx.shadowBlur=p.bg?0:(p.shadow??14);ctx.shadowOffsetY=3;ctx.lineWidth=+(p.outline||0)*2;ctx.strokeStyle='#000';
-    lines.forEach((l,i)=>{if(p.outline)ctx.strokeText(l,cx,cy+i*lh);ctx.fillText(l,cx,cy+i*lh)});ctx.restore();return;
+    lines.forEach((l,i)=>drawAnimatedText(ctx,l,cx,cy+i*lh,p,lt,fs));ctx.restore();return;
   }
   if(m.type==='audio'){ctx.restore();return}
   const src=p.freeze?c.in:c.in+lt*(p.speed||1);
@@ -770,16 +777,7 @@ function drawClip(c){
   ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
   if(m.type==='gen')GEN[m.gen](ctx,W,H,src);
   else if(m.type==='image'&&m.el.naturalWidth){const rr=OUTPUT_FORMAT==='portrait'?Math.min(W/m.el.naturalWidth,H/m.el.naturalHeight):Math.max(W/m.el.naturalWidth,H/m.el.naturalHeight);const ww=m.el.naturalWidth*rr,hh=m.el.naturalHeight*rr;ctx.drawImage(m.el,(W-ww)/2,(H-hh)/2,ww,hh)}
-  else if(m.type==='video'&&m.el.videoWidth){
-      if(OUTPUT_FORMAT==='portrait'&&p.cropMode==='fill'){
-        /* Center-band proxy; full portrait rendering is performed in render(). */
-        const rr=Math.max(W/m.el.videoWidth,H/m.el.videoHeight),ww=m.el.videoWidth*rr,hh=m.el.videoHeight*rr;
-        ctx.drawImage(m.el,(W-ww)/2,(H-hh)/2,ww,hh);
-      }else if(OUTPUT_FORMAT==='portrait'){
-        const rr=Math.min(W/m.el.videoWidth,H/m.el.videoHeight),ww=m.el.videoWidth*rr,hh=m.el.videoHeight*rr;
-        ctx.drawImage(m.el,(W-ww)/2,(H-hh)/2,ww,hh)
-      }else ctx.drawImage(m.el,...cover(m.el.videoWidth,m.el.videoHeight))
-    }
+  else if(m.type==='video'&&m.el.videoWidth){if(OUTPUT_FORMAT==='portrait'){const rr=Math.min(W/m.el.videoWidth,H/m.el.videoHeight),ww=m.el.videoWidth*rr,hh=m.el.videoHeight*rr;ctx.drawImage(m.el,(W-ww)/2,(H-hh)/2,ww,hh)}else ctx.drawImage(m.el,...cover(m.el.videoWidth,m.el.videoHeight))}
   if(s<.99){ctx.filter='none';ctx.strokeStyle='#fff';ctx.lineWidth=4/s;ctx.strokeRect(0,0,W,H)}
   ctx.restore();
 }
@@ -795,26 +793,27 @@ function render(){
   outctx.setTransform(1,0,0,1,0,0);outctx.fillStyle='#000';outctx.fillRect(0,0,cv.width,cv.height);
   if(OUTPUT_FORMAT==='portrait'){
     const bandH=cv.width*9/16,bandY=(cv.height-bandH)/2;
-    const fillClip=at('V2').concat(at('V1')).find(c=>c.p.cropMode==='fill'&&media(c)?.type==='video'&&media(c)?.el?.videoWidth);
-      if(fillClip){
-        const m=media(fillClip),p=fillClip.p,sw=m.el.videoWidth,sh=m.el.videoHeight,z=Math.max(1,Math.min(4,+p.cropZoom||1));
-        let cw,ch;if(sw/sh>9/16){ch=sh/z;cw=ch*9/16}else{cw=sw/z;ch=cw*16/9}
-        const fx=Math.max(0,Math.min(1,(+p.cropX||0)/100)),fy=Math.max(0,Math.min(1,(+p.cropY||0)/100));
-        outctx.save();outctx.globalAlpha=fades(fillClip,S.t-fillClip.start);
-        outctx.drawImage(m.el,(sw-cw)*fx,(sh-ch)*fy,cw,ch,0,0,cv.width,cv.height);outctx.restore();
-      }
-      /* In fit mode the full 16:9 frame is retained. In fill mode, overlays remain in the central band. */
-      if(!fillClip)outctx.drawImage(scene,0,0,W,H,0,bandY,cv.width,bandH);
-      else{
-        const overlays=document.createElement('canvas');overlays.width=W;overlays.height=H;
-        const oc=overlays.getContext('2d');
-        /* Repaint graphics on transparent layer so they remain visible on the cropped video. */
-        gfxTracks().reverse().flatMap(t=>at(t.id)).forEach(c=>renderGfx(oc,gfxType(c),c,S.t-c.start,W,H,buf,1));
-        outctx.drawImage(overlays,0,0,W,H,0,bandY,cv.width,bandH);
-      }
+    const fc=at('V2').concat(at('V1')).find(c=>c.p.cropMode==='fill'&&media(c)?.type==='video'&&media(c)?.el?.videoWidth);
+    if(fc){const m=media(fc),p=fc.p,sw=m.el.videoWidth,sh=m.el.videoHeight,z=Math.max(1,+p.cropZoom||1);let cw,ch;
+      if(sw/sh>9/16){ch=sh/z;cw=ch*9/16}else{cw=sw/z;ch=cw*16/9}
+      outctx.drawImage(m.el,(sw-cw)*(p.cropX??50)/100,(sh-ch)*(p.cropY??50)/100,cw,ch,0,0,cv.width,cv.height);
+    }else outctx.drawImage(scene,0,0,W,H,0,bandY,cv.width,bandH);
     at('T1').forEach(c=>{drawPortraitText(c);any=true});
   }else outctx.drawImage(scene,0,0);
   drawOverlay();
+}
+function drawAnimatedText(g,line,x,y,p,lt,fs){
+ const mode=p.subtitleMode||'none',speed=Math.max(.1,+p.subtitleSpeed||1);
+ const words=line.split(/\s+/).filter(Boolean),count=Math.min(words.length,Math.floor(Math.max(0,lt)*speed*3)+1);
+ let text=line;if(mode==='type')text=line.slice(0,Math.floor(Math.max(0,lt)*speed*18));
+ if(mode==='words'||mode==='highlight')text=words.slice(0,count).join(' ');
+ g.save();if(mode==='pop'){const k=Math.min(1,Math.max(0,lt)*speed*5);g.translate(x,y);g.scale(.65+.35*k,.65+.35*k);x=0;y=0}
+ if(mode==='slide'){const k=Math.min(1,Math.max(0,lt)*speed*4);y+=(1-k)*fs}
+ if(p.outline)g.strokeText(text,x,y);g.fillText(text,x,y);
+ if(mode==='highlight'&&count>0){const word=words[count-1],prefix=words.slice(0,count-1).join(' '),tw=g.measureText(text).width,pw=g.measureText(prefix).width,ww=g.measureText(word).width;
+ const start=g.textAlign==='center'?x-tw/2:g.textAlign==='right'?x-tw:x;
+ g.fillStyle=p.subtitleColor||'#ffcf34';g.fillText(word,start+pw+(prefix?g.measureText(' ').width:0),y);}
+ g.restore();
 }
 function drawPortraitText(c){
  const p=c.p,lt=S.t-c.start,lines=String(p.text).split('\n'),fs=+p.size*cv.width/W,lh=fs*1.2;
@@ -823,7 +822,7 @@ function drawPortraitText(c){
  outctx.textAlign=p.align||'center';outctx.textBaseline='middle';
  if(p.bg){const mw=Math.max(...lines.map(l=>outctx.measureText(l).width))+30;outctx.fillStyle='#000c';outctx.beginPath();outctx.roundRect(cx-mw/2,cy-lh/2-10,mw,lines.length*lh+20,12);outctx.fill()}
  outctx.fillStyle=p.color;outctx.shadowColor='#000c';outctx.shadowBlur=p.shadow??10;outctx.lineWidth=(p.outline||0)*2;outctx.strokeStyle='#000';
- lines.forEach((l,i)=>{if(p.outline)outctx.strokeText(l,cx,cy+i*lh);outctx.fillText(l,cx,cy+i*lh)});outctx.restore();
+ lines.forEach((l,i)=>drawAnimatedText(outctx,l,cx,cy+i*lh,p,lt,fs));outctx.restore();
 }
 function syncMedia(){
   const active=new Set();
@@ -885,12 +884,6 @@ let dragging=false;
 ov.addEventListener('pointerdown',e=>{
   if(S.playing)pause();
   const P=toCanvas(e);let c=sel(),id=null;
-  if(OUTPUT_FORMAT==='portrait'&&c&&['V1','V2'].includes(c.track)&&visible(c)&&c.p.cropMode==='fill'){
-    e.preventDefault();ov.setPointerCapture(e.pointerId);const before=snap(),x=e.clientX,y=e.clientY,ox=+c.p.cropX||50,oy=+c.p.cropY||50;
-    const move=ev=>{const rect=ov.getBoundingClientRect();c.p.cropX=Math.max(0,Math.min(100,ox-(ev.clientX-x)/rect.width*100));c.p.cropY=Math.max(0,Math.min(100,oy-(ev.clientY-y)/rect.height*100));render();};
-    const end=()=>{ov.removeEventListener('pointermove',move);ov.removeEventListener('pointerup',end);commit(before);renderInsp()};
-    ov.addEventListener('pointermove',move);ov.addEventListener('pointerup',end);return;
-  }
   if(c&&gfxType(c)&&visible(c)){
     if(gfxType(c)==='draw'){
       e.preventDefault();ov.setPointerCapture(e.pointerId);dragging=true;
@@ -935,9 +928,14 @@ let last=0;
 function play(){if(!total())return;ensureAudio();unlockMedia();if(S.t>=total()-.01)S.t=0;S.playing=true;last=performance.now();$('#bPlay').textContent='⏸';requestAnimationFrame(tick)}
 function pause(){S.playing=false;$('#bPlay').textContent='▶';syncMedia();render()}
 function tick(now){
-  if(!S.playing)return;S.t+=(now-last)/1000;last=now;
+  if(!S.playing)return;
+  frameTimes.push(now-last);if(frameTimes.length>30)frameTimes.shift();
+  if(frameTimes.length===30&&frameCounter++%30===0){const avg=frameTimes.reduce((a,b)=>a+b,0)/30;
+    previewScale=avg>40?.5:avg>28?.75:1;
+    $('#perfbar').textContent='Anteprima: '+(previewScale===1?'Alta':previewScale===.75?'Media':'Leggera');}
+S.t+=(now-last)/1000;last=now;
   const T=total();let ended=false;if(S.t>=T){S.t=T;ended=true}
-  syncMedia();render();updTime();if(exporting)exportProgress();
+  syncMedia();if(exporting||previewScale>=.75||frameCounter%2===0)render();updTime();if(exporting)exportProgress();
   if(ended){pause();if(exporting)finishExport();return}
   requestAnimationFrame(tick);
 }
@@ -963,7 +961,7 @@ function renderRuler(){
 function renderTL(){
   $('#inner').style.width=viewLen()*S.pps+'px';
   const many=gfxTracks().length>1;
-  $('#labels').innerHTML=TRACKS.map(t=>`<div class="lbl ${t.kind==='gfx'?'g':''}">${t.label}${t.kind==='gfx'&&many?`<button class="x" data-rmtrack="${t.id}" title="Elimina traccia (solo se vuota)">✕</button>`:''}</div>`).join('')+
+  $('#labels').innerHTML=TRACKS.map(t=>`<div class="lbl ${t.kind==='gfx'?'g':''}">${t.label}<button class=\"lock\" data-lock=\"${t.id}\" title=\"Blocca o sblocca traccia\">${LOCKED.has(t.id)?'🔒':'🔓'}</button>${t.kind==='gfx'&&many?`<button class="x" data-rmtrack="${t.id}" title="Elimina traccia (solo se vuota)">✕</button>`:''}</div>`).join('')+
     `<div class="lbl addrow"><button class="add" data-addtrack="1" title="Aggiungi traccia Graf.">＋ Graf.</button></div>`;
   renderRuler();
   $('#lanes').innerHTML=TRACKS.map(t=>`<div class="lane" data-track="${t.id}" data-kind="${t.kind}"></div>`).join('')+'<div class="lanepad"></div>';
@@ -995,7 +993,7 @@ function snapVal(v,ignore){
 }
 $('#lanes').addEventListener('pointerdown',e=>{
   const el=e.target.closest('.clip');if(!el)return;
-  const c=S.clips.find(o=>o.id===el.dataset.id);if(!c)return;
+  const c=S.clips.find(o=>o.id===el.dataset.id);if(!c)return;if(LOCKED.has(c.track)){toast('🔒 Traccia bloccata');return}
   if(e.pointerType==='touch'&&c.id!==S.sel){select(c.id);if(gfxType(c)&&!visible(c))seek(c.start+.001);return}
   const mode=e.target.classList.contains('l')?'l':e.target.classList.contains('r')?'r':'move';
   e.preventDefault();select(c.id);if(gfxType(c)&&!visible(c))seek(c.start+.001);
@@ -1028,6 +1026,7 @@ lanesEl.addEventListener('dragleave',e=>{const l=e.target.closest('.lane');if(l)
 lanesEl.addEventListener('drop',e=>{
   e.preventDefault();const l=e.target.closest('.lane');if(!l)return;l.classList.remove('drop');
   const m=S.media.find(x=>x.id===e.dataTransfer.getData('text/plain'));if(!m)return;
+  if(LOCKED.has(l.dataset.track)){toast('🔒 Traccia bloccata');return}
   if(kindOf(m)!==l.dataset.kind){toast(kindOf(m)==='gfx'?'Le grafiche vanno sulle tracce Graf.':'Questo elemento non può stare su questa traccia');return}
   const b=snap(),c=addClip(m,l.dataset.track,xToT(e.clientX));commit(b);if(kindOf(m)==='gfx'&&!visible(c))seek(c.start+.001);
 });
@@ -1039,6 +1038,7 @@ $('#ruler').addEventListener('pointerdown',e=>{
 $('#zoom').oninput=e=>{const sc=$('#scroller'),center=(sc.scrollLeft+sc.clientWidth/2)/S.pps;S.pps=+e.target.value;renderTL();sc.scrollLeft=center*S.pps-sc.clientWidth/2};
 $('#scroller').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();const z=$('#zoom');z.value=Math.max(15,Math.min(240,+z.value*(e.deltaY<0?1.15:.87)));z.oninput({target:z})}},{passive:false});
 $('#bSplit').onclick=split;$('#bFreeze').onclick=freeze;$('#bDel').onclick=del;$('#bDup').onclick=dup;
+$('#bAddSub').onclick=()=>{const m=S.media.find(m=>m.type==='text'&&m.name==='Sottotitolo');if(!m)return;const b=snap(),c=addClip(m,'T1',S.t);c.p.subtitleMode='words';c.p.text='IL MOVIMENTO CREA VANTAGGIO';c.p.ty=OUTPUT_FORMAT==='portrait'?82:86;c.p.size=48;commit(b);renderAll();if(isMobile())setTab('insp')};
 $('#bCopy').onclick=copyClip;$('#bPaste').onclick=pasteClip;$('#bProps').onclick=()=>setTab('insp');
 $('#tabbar').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)setTab(b.dataset.tab)});
 {let gBase=70;const sc=$('#scroller');
@@ -1060,6 +1060,7 @@ const co=(k,l,v)=>`<label class="row two"><span>${l}</span><input type="color" d
 const ck=(k,l,v)=>`<label class="row two"><span>${l}</span><input type="checkbox" data-k="${k}" ${v?'checked':''}></label>`;
 const se=(k,l,opts,v,num)=>`<label class="row two"><span>${l}</span><select data-k="${k}" ${num?'data-n="1"':''}>${opts.map(([a,b])=>`<option value="${a}" ${a==v?'selected':''}>${b}</option>`).join('')}</select></label>`;
 const bt=arr=>`<div class="btns">${arr.map(([a,l])=>`<button data-act="${a}">${l}</button>`).join('')}</div>`;
+const subtitleUI=p=>`<h4>🎬 Animazione sottotitoli</h4>`+se('subtitleMode','Stile',[['none','Statico'],['words','Parola per parola'],['highlight','Evidenzia parola'],['type','Macchina da scrivere'],['pop','Pop'],['slide','Slide']],p.subtitleMode||'none')+sl('subtitleSpeed','Velocità',.2,4,'×',p.subtitleSpeed||1,.1)+co('subtitleColor','Colore parola',p.subtitleColor||'#ffcf34');
 const fadeUI=p=>`<h4>Opacità e dissolvenze</h4>`+sl('opacity','Opacità',0,100,'%',p.opacity)+sl('fadeIn','Fade in',0,3,'s',p.fadeIn,.1)+sl('fadeOut','Fade out',0,3,'s',p.fadeOut,.1);
 const kfUI=c=>`<h4>Tracking (keyframe)</h4>`+ck('follow','Segui giocatore',c.p.follow)+
   `<div style="color:var(--muted)">Keyframe: <b style="color:var(--text)">${c.p.kf.length}</b></div>`+bt([['kfPrev','◀ Prec.'],['kfNext','Succ. ▶'],['kfAdd','◆ Aggiungi'],['kfDel','✕ Elimina'],['kfReset','Azzera']])+
@@ -1087,7 +1088,7 @@ function renderInsp(){
     h+=`<h4>Aspetto</h4>`+sl('zoom','Ingrandimento',1.2,4,'×',p.zoom,.1)+sl('r','Raggio',40,320,'',p.r)+co('color','Bordo',p.color)+kfUI(c)+fadeUI(p);
   }else if(g==='arrow'){
     h+=`<h4>Freccia</h4>`+se('style','Tipo',[['cut','Taglio'],['pass','Passaggio'],['dribble','Palleggio'],['screen','Blocco'],['shot','Tiro']],p.style)+
-      co('color','Colore',p.color)+sl('lw','Spessore',2,16,'',p.lw)+sl('drawTime','Animazione',0,3,'s',p.drawTime,.1)+tx('label','Etichetta',p.label)+ck('glow','Bagliore',p.glow)+
+      co('color','Colore',p.color)+sl('lw','Spessore',2,16,'',p.lw)+sl('drawTime','Animazione',0,3,'s',p.drawTime,.1)+tx('label','Etichetta',p.label)+ck('glow','Bagliore',p.glow)+se('arrowMotion','Movimento',[['draw','Disegna'],['pulse','Pulsazione']],p.arrowMotion||'draw')+ck('arrowLoop','Ripeti',p.arrowLoop)+sl('arrowDelay','Ritardo',0,3,'s',p.arrowDelay||0,.1)+
       `<div class="tip">La linea si "disegna" progressivamente nel tempo impostato in <b>Animazione</b> (0 = appare subito).</div>`+fadeUI(p);
   }else if(g==='zone'){
     h+=`<h4>Zona</h4>`+se('shape','Forma',[['ellipse','Ellisse'],['rect','Rettangolo']],p.shape)+co('color','Colore',p.color)+sl('fill','Riempimento',0,80,'%',p.fill)+ck('dashed','Bordo tratteggiato',p.dashed)+tx('label','Etichetta',p.label)+fadeUI(p);
@@ -1100,19 +1101,13 @@ function renderInsp(){
       `<h4>Partita</h4>`+tx('period','Periodo',p.period)+tx('clock','Cronometro',p.clock)+ck('run','Cronometro attivo',p.run)+fadeUI(p);
   }else if(t==='text'){
     h+=`<h4>Testo</h4>`+tx('text','Contenuto',p.text.replace(/\n/g,' ⏎ '))+co('color','Colore',p.color)+se('weight','Peso',[400,500,600,700,800].map(w=>[w,w]),p.weight,1)+se('font','Font',FONT_CHOICES,p.font||'system-ui')+se('align','Allinea', [['left','Sinistra'],['center','Centro'],['right','Destra']],p.align||'center')+sl('outline','Contorno',0,12,'px',p.outline||0)+sl('shadow','Ombra',0,35,'px',p.shadow??10)+ck('bg','Sfondo',p.bg)+
-      sl('size','Dimensione',16,200,'',p.size)+sl('ty','Pos. verticale',5,95,'%',p.ty)+sl('x','Pos. orizz.',-40,40,'%',p.x)+fadeUI(p);
+      sl('size','Dimensione',16,200,'',p.size)+sl('ty','Pos. verticale',5,95,'%',p.ty)+sl('x','Pos. orizz.',-40,40,'%',p.x)+subtitleUI(p)+fadeUI(p);
   }else if(t==='audio'){
     h+=`<h4>Audio</h4>`+sl('volume','Volume',0,100,'%',p.volume)+sl('fadeIn','Fade in',0,5,'s',p.fadeIn,.1)+sl('fadeOut','Fade out',0,5,'s',p.fadeOut,.1)+
       (m.el?'':`<p class="hint">Clip audio simulata: importa un file audio per sentirlo davvero.</p>`);
   }else{
     h+=`<h4>Velocità e fermo immagine</h4>`+se('speed','Velocità',[[.25,'0,25× (super slow)'],[.5,'0,5× (slow motion)'],[.75,'0,75×'],[1,'1× normale'],[1.5,'1,5×'],[2,'2×']],p.speed,1)+ck('freeze','Fermo immagine',p.freeze)+bt([['freeze','❄ Inserisci fermo immagine qui (F)']])+
-      (OUTPUT_FORMAT==='portrait'?`<h4>📱 Inquadratura Instagram</h4>`+
-        se('cropMode','Modalità',[['fit','16:9 intero + bande nere'],['fill','Riempi 9:16 (ritaglio)']],p.cropMode||'fit')+
-        (p.cropMode==='fill'?sl('cropZoom','Zoom ritaglio',1,4,'×',p.cropZoom||1,.1)+
-          sl('cropX','Punto X',0,100,'%',p.cropX??50)+sl('cropY','Punto Y',0,100,'%',p.cropY??50)+
-          `<div id="cropHelp">Trascina il dito sull'anteprima per spostare l'inquadratura. X/Y controllano la zona del video da mantenere visibile.</div>`+
-          bt([['cropCenter','⌖ Centra inquadratura']]):''):'')+
-        `<h4>Trasformazione / zoom</h4>`+sl('scale','Scala',10,300,'%',p.scale)+sl('x','Posizione X',-100,100,'%',p.x)+sl('y','Posizione Y',-100,100,'%',p.y)+fadeUI(p)+
+      (OUTPUT_FORMAT==='portrait'?`<h4>📱 Inquadratura Instagram</h4>`+se('cropMode','Formato',[['fit','16:9 con bande nere'],['fill','9:16 riempito']],p.cropMode||'fit')+sl('cropZoom','Zoom',1,4,'×',p.cropZoom||1,.1)+sl('cropX','Punto X',0,100,'%',p.cropX??50)+sl('cropY','Punto Y',0,100,'%',p.cropY??50):'')+`<h4>Trasformazione / zoom</h4>`+sl('scale','Scala',10,300,'%',p.scale)+sl('x','Posizione X',-100,100,'%',p.x)+sl('y','Posizione Y',-100,100,'%',p.y)+fadeUI(p)+
       `<h4>Correzione colore</h4>`+sl('brightness','Luminosità',0,200,'%',p.brightness)+sl('contrast','Contrasto',0,200,'%',p.contrast)+sl('saturate','Saturazione',0,300,'%',p.saturate)+
       `<h4>Effetti</h4>`+sl('gray','Bianco e nero',0,100,'%',p.gray)+sl('sepia','Seppia',0,100,'%',p.sepia)+sl('blur','Sfocatura',0,20,'px',p.blur)+(t==='video'?sl('volume','Volume',0,100,'%',p.volume):'');
   }
@@ -1153,7 +1148,6 @@ $('#insp').addEventListener('click',e=>{
   const a=b.dataset.act,before=snap(),p=c.p,src=c.in+(S.t-c.start),tol=.5/FPS;
   switch(a){
     case 'rm':del();return;
-    case 'cropCenter':p.cropX=50;p.cropY=50;p.cropZoom=1;break;
     case 'freeze':freeze();return;
     case 'rst':{const m=media(c),keep={};['text','label','kf','pts','strokes','teamA','teamB','scoreA','scoreB','period','clock','sx','sy','style'].forEach(k=>{if(k in p)keep[k]=p[k]});c.p={...DEF,...clone(m.preset||{}),...keep};break}
     case 'kfAdd':{if(!visible(c))return toast('Porta la testina dentro la clip');const q=interp(p.kf,src);p.kf=p.kf.filter(k=>Math.abs(k.t-src)>=tol);p.kf.push({t:src,x:q.x,y:q.y});p.kf.sort((x,y)=>x.t-y.t);break}
@@ -1344,7 +1338,7 @@ function dbOpen(){return new Promise((res,rej)=>{const q=indexedDB.open('CutStud
  q.onsuccess=()=>{projectDB=q.result;res(projectDB)};q.onerror=()=>rej(q.error)})}
 function dbRequest(store,mode,operation){return new Promise((res,rej)=>{const tx=projectDB.transaction(store,mode),q=operation(tx.objectStore(store));q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);tx.onerror=()=>rej(tx.error)})}
 function markDirty(){if(loadingProject||!CURRENT_PROJECT)return;$('#saveState').textContent='Modifiche da salvare';clearTimeout(dirtyTimer);dirtyTimer=setTimeout(()=>saveProject(true),2500)}
-function projectData(){return {id:CURRENT_PROJECT||('p'+Date.now()),name:$('#projName').value||'Progetto',date:Date.now(),format:OUTPUT_FORMAT,tracks:clone(TRACKS),clips:clone(S.clips),t:S.t,
+function projectData(){return {id:CURRENT_PROJECT||('p'+Date.now()),name:$('#projName').value||'Progetto',date:Date.now(),format:OUTPUT_FORMAT,tracks:clone(TRACKS),clips:clone(S.clips),locks:[...LOCKED],t:S.t,
  media:S.media.filter(m=>['video','audio','image'].includes(m.type)).map(m=>({id:m.id,name:m.name,type:m.type,dur:m.dur,key:m.storageKey||null}))}}
 async function saveProject(auto=false){if(projectSaving){projectQueued=true;return}if(!projectDB){try{await dbOpen()}catch(e){toast('Archiviazione non disponibile');return}}
  projectSaving=true;try{const data=projectData();CURRENT_PROJECT=data.id;
@@ -1359,7 +1353,7 @@ async function showProjects(){try{const list=await projectList();$('#projectRows
  row.append(name,info);for(const [label,fn] of [['Apri',()=>loadProject(p.id)],['Duplica',()=>duplicateProject(p.id)],['Elimina',()=>deleteProject(p.id)]]){const b=document.createElement('button');b.textContent=label;b.onclick=fn;row.appendChild(b)}$('#projectRows').appendChild(row)}
  }catch(e){toast('Impossibile leggere i progetti: '+e.message)}}
 async function loadProject(id){try{if(!projectDB)await dbOpen();const p=await dbRequest('projects','readonly',st=>st.get(id));if(!p)return;
- pause();loadingProject=true;S.clips=clone(p.clips);TRACKS=clone(p.tracks);S.sel=null;S.undo=[];S.redo=[];S.nid=10000;CURRENT_PROJECT=p.id;$('#projName').value=p.name;
+ pause();loadingProject=true;S.clips=clone(p.clips);TRACKS=clone(p.tracks);LOCKED.clear();(p.locks||[]).forEach(x=>LOCKED.add(x));S.sel=null;S.undo=[];S.redo=[];S.nid=10000;CURRENT_PROJECT=p.id;$('#projName').value=p.name;
  S.media=S.media.filter(m=>!['video','audio','image'].includes(m.type));
  const missing=[];
  for(const item of p.media){if(!item.key){missing.push(item.name);continue}const rec=await dbRequest('media','readonly',st=>st.get(item.key));if(!rec){missing.push(item.name);continue}
@@ -1380,7 +1374,7 @@ $('#projectManager').onclick=()=>{$('#projectModal').classList.add('on');showPro
 $('#saveProject').onclick=()=>saveProject();$('#pSave').onclick=()=>saveProject();$('#pNew').onclick=()=>{newProject();$('#projectModal').classList.remove('on')};
 $('#pExport').onclick=downloadJSON;$('#pImport').onclick=()=>$('#pImportFile').click();$('#pImportFile').onchange=e=>{if(e.target.files[0])importJSON(e.target.files[0]);e.target.value=''};
 $('#projName').addEventListener('change',markDirty);
-dbOpen().then(()=>{showProjects()}).catch(()=>{$('#saveState').textContent='Salvataggio locale non disponibile'});
+dbOpen().then(()=>{showProjects()}).catch(e=>{$('#saveState').textContent='Archivio non disponibile: usa Esporta JSON';console.warn('IndexedDB',e)});
 
 /* ================= PROGETTO DI ESEMPIO ================= */
 (function demo(){
